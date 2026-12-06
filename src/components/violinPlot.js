@@ -121,23 +121,82 @@ export function createViolinPlot(rows, {width = 900, height = 520, bandwidth = 1
     .attr("r", 3)
     .attr("fill", "#fff");
 
-  // tooltip con i valori del violino
-  violin.append("title").text(
-    g => `${g.esame}\nStudenti: ${g.values.length}\nMediana: ${g.q[1].toFixed(0)}\nQ1 – Q3: ${g.q[0].toFixed(0)} – ${g.q[2].toFixed(0)}`
-  );
+  // 4. INTERAZIONE
+  // Tooltip personalizzato (al posto di <title>, che non si può fissare):
+  // al passaggio del cursore compare, al click resta fisso insieme all'evidenziazione.
+  d3.selectAll(".violin-tooltip").remove();
+  const tooltip = d3.select(document.body)
+    .append("div")
+    .attr("class", "violin-tooltip")
+    .style("position", "fixed")
+    .style("pointer-events", "none")
+    .style("opacity", 0)
+    .style("background", "white")
+    .style("color", "#222")
+    .style("border", "1px solid #999")
+    .style("border-radius", "4px")
+    .style("padding", "6px 8px")
+    .style("font", "12px sans-serif")
+    .style("z-index", 1000);
 
-  // Al passaggio del cursore: evidenzia il violino, attenua gli altri
+  let pinned = null; // violino fissato con il click
+
+  function showTooltip(event, g) {
+    tooltip
+      .html(`<b>${g.esame}</b><br>
+             Studenti: ${g.values.length}<br>
+             Mediana: ${g.q[1].toFixed(0)}<br>
+             Q1 – Q3: ${g.q[0].toFixed(0)} – ${g.q[2].toFixed(0)}`)
+      .style("left", event.clientX + 12 + "px")
+      .style("top", event.clientY + 12 + "px")
+      .style("opacity", 1);
+  }
+
+  // evidenzia il violino selezionato, attenua gli altri
+  function highlight(sel) {
+    violin.transition("hover").duration(150)
+      .style("opacity", function () { return this === sel ? 1 : 0.3; });
+    violin.select("path").attr("fill-opacity", 0.6);
+    d3.select(sel).select("path").attr("fill-opacity", 0.9);
+  }
+
+  // ripristina l'aspetto normale e nasconde il tooltip
+  function reset() {
+    violin.transition("hover").duration(150).style("opacity", 1);
+    violin.select("path").attr("fill-opacity", 0.6);
+    tooltip.style("opacity", 0);
+  }
+
   violin
-    .on("mouseenter", function () {
-      const hovered = this;
-      violin.transition("hover").duration(150)
-        .style("opacity", function () { return this === hovered ? 1 : 0.3; });
-      d3.select(this).select("path").attr("fill-opacity", 0.9);
+    .on("mouseenter", function (event, g) {
+      if (pinned) return; // se c'è un violino fissato, ignora l'hover
+      highlight(this);
+      showTooltip(event, g);
+    })
+    .on("mousemove", function (event, g) {
+      if (!pinned) showTooltip(event, g);
     })
     .on("mouseleave", function () {
-      violin.transition("hover").duration(150).style("opacity", 1);
-      d3.select(this).select("path").attr("fill-opacity", 0.6);
+      if (!pinned) reset();
+    })
+    .on("click", function (event, g) {
+      event.stopPropagation();
+      if (pinned === this) { // secondo click sullo stesso violino: sblocca
+        pinned = null;
+        reset();
+      } else { // click: fissa (anche passando da un violino a un altro)
+        pinned = this;
+        highlight(this);
+        showTooltip(event, g);
+      }
     });
+
+  // click fuori dal grafico: sblocca
+  d3.select(document).on("click.violin", () => {
+    if (!pinned) return;
+    pinned = null;
+    reset();
+  });
 
   return svg.node();
 }
